@@ -20,6 +20,7 @@ const state = {
   histories: {network: [], single: []}, sparks: [], lastSample: -Infinity,
   network: null, demand: 2200,
 };
+let science, simulationAccumulator = 0;
 let rust, cellCount, lastFrame, lastUi = 0, dragging = null, toastTimer;
 let roadView = [], singleView = [], selectedValues = null;
 
@@ -69,6 +70,7 @@ async function boot() {
     rebuildNetwork(); resetSingle(); refreshViews();
     $('engine-state').textContent='RUST + WASM'; $('loading').hidden=true; $('app').hidden=false;
     attachControls(); syncMode(); syncInspector(); updateUi();
+    science = (await import('./science.js')).setupScience({state, getRust:()=>rust, currentRoad, elapsed, refreshViews, updateUi, drawAll, setRunning, canvasContext, text, line, fmt});
     new ResizeObserver(drawAll).observe($('app'));
     requestAnimationFrame(frame);
   } catch (error) {
@@ -95,7 +97,7 @@ function validateNetwork(data) {
   return {nodes,roads};
 }
 function persist() { try {localStorage.setItem('flowlab-network-v1',JSON.stringify(state.network));} catch { /* File export still works without local storage. */ } }
-function clearHistory(mode=state.mode) {state.histories[mode]=[];state.lastSample=-Infinity;state.sparks=[];}
+function clearHistory(mode=state.mode) {simulationAccumulator=0;science?.reset(mode);state.histories[mode]=[];state.lastSample=-Infinity;state.sparks=[];}
 function rebuildNetwork() {
   rust.network_clear();
   for(const n of state.network.nodes) rust.node_add(n.x,n.y);
@@ -166,6 +168,11 @@ function refreshViews() {
   roadView=state.network.roads.map((_,i)=>new Float64Array(rust.memory.buffer,rust.road_density_ptr(i),cellCount));
   singleView=new Float64Array(rust.memory.buffer,rust.single_density_ptr(),cellCount);
 }
+function canvasColor(color) {
+  if(document.documentElement.dataset.theme!=='dark')return color;
+  const map={'#fff':'#1d2d3c','#ffffffed':'#1d2d3cf5','#ffefe8':'#563429','#e3e9ed':'#344b5d','#e5eaee':'#3a5060','#e8edf1':'#344758','#f3f6f8':'#162330','#fff3ec':'#392c2a','#f2f0fa':'#302b40','#445b6b':'#d4e3ef','#536775':'#91acbf','#ca765c':'#f2ad8e'};
+  return map[color]||color;
+}
 function canvasContext(id) {
   const canvas=$(id),rect=canvas.getBoundingClientRect();
   const w=rect.width,h=rect.height,ratio=Math.min(window.devicePixelRatio||1,2);
@@ -187,9 +194,9 @@ function geometry(road,w,h) {
   a={x:a.x-uy*offset+ux*18,y:a.y+ux*offset+uy*18};b={x:b.x-uy*offset-ux*18,y:b.y+ux*offset-uy*18};
   return {a,b,ux,uy,d:Math.hypot(b.x-a.x,b.y-a.y)};
 }
-function line(ctx,a,b,color,width) {ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();}
-function roundRect(ctx,x,y,w,h,r,fill,stroke) {ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke();}}
-function text(ctx,value,x,y,size=11,color='#8795a0',align='left',weight=500) {ctx.font=`${weight} ${size}px "DM Sans", system-ui, sans-serif`;ctx.fillStyle=color;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(value,x,y);}
+function line(ctx,a,b,color,width) {ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=canvasColor(color);ctx.lineWidth=width;ctx.stroke();}
+function roundRect(ctx,x,y,w,h,r,fill,stroke) {ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=canvasColor(fill);ctx.fill();}if(stroke){ctx.strokeStyle=canvasColor(stroke);ctx.lineWidth=1;ctx.stroke();}}
+function text(ctx,value,x,y,size=11,color='#8795a0',align='left',weight=500) {ctx.font=`${weight} ${size}px "DM Sans", system-ui, sans-serif`;ctx.fillStyle=document.documentElement.dataset.theme==='dark'&&color!=='#f76038'?canvasColor(color):color;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(value,x,y);}
 function drawRoad() {
   if(!rust||$('app').hidden)return;
   const context=canvasContext('road-canvas');if(!context)return;
@@ -231,7 +238,7 @@ function drawRoad() {
   n.nodes.forEach((node,index)=>{
     const p=nodePoint(node,w,h),incoming=n.roads.filter(r=>r.to===index).length,outgoing=n.roads.filter(r=>r.from===index).length;
     const selected=state.selectedNode===index||state.connectFrom===index;
-    ctx.beginPath();ctx.arc(p.x,p.y,16,0,Math.PI*2);ctx.fillStyle=selected?'#ffefe8':'#fff';ctx.fill();ctx.strokeStyle=selected?'#f76038':'#536775';ctx.lineWidth=selected?2:1.6;ctx.stroke();
+    ctx.beginPath();ctx.arc(p.x,p.y,16,0,Math.PI*2);ctx.fillStyle=canvasColor(selected?'#ffefe8':'#fff');ctx.fill();ctx.strokeStyle=canvasColor(selected?'#f76038':'#536775');ctx.lineWidth=selected?2:1.6;ctx.stroke();
     text(ctx,label(index),p.x,p.y+.5,12,selected?'#e3673f':'#445b6b','center',700);
     const kind=!incoming&&outgoing?'ENTRY':incoming&&!outgoing?'EXIT':!incoming&&!outgoing?'ISOLATED':incoming>1?'MERGE':outgoing>1?'SPLIT':'JUNCTION';
     text(ctx,kind,p.x,p.y-29,8,'#8d9ca8','center',600);
@@ -293,7 +300,7 @@ function drawFundamental() {
   text(ctx,'Density ρ (veh/km)',r,b+29,8,'#9eabb5','right');
   text(ctx,kind==='flow'?'Flow q (veh/h)':kind==='speed'?'Speed v (km/h)':'Wave c (km/h)',l,t-7,8,'#9eabb5');
   // Area and curve are sampled through the Rust relationship, not reimplemented.
-  ctx.beginPath();ctx.moveTo(x(0),y(0));for(let k=0;k<=140;k++)ctx.lineTo(x(k),y(value(k)));ctx.lineTo(x(140),y(0));ctx.closePath();ctx.fillStyle=kind==='wave'?'#f2f0fa':'#fff3ec';ctx.fill();
+  ctx.beginPath();ctx.moveTo(x(0),y(0));for(let k=0;k<=140;k++)ctx.lineTo(x(k),y(value(k)));ctx.lineTo(x(140),y(0));ctx.closePath();ctx.fillStyle=canvasColor(kind==='wave'?'#f2f0fa':'#fff3ec');ctx.fill();
   ctx.beginPath();for(let k=0;k<=140;k++){if(k===0)ctx.moveTo(x(k),y(value(k)));else ctx.lineTo(x(k),y(value(k)));}ctx.strokeStyle='#ec9774';ctx.lineWidth=2;ctx.stroke();
   if(road){const k=road.data[Math.min(cellCount-1,Math.floor(state.probe*cellCount))],px=x(k),py=y(value(k));ctx.setLineDash([3,3]);line(ctx,{x:px,y:py},{x:px,y:b},'#ecb8a2',1);ctx.setLineDash([]);ctx.beginPath();ctx.arc(px,py,5,0,Math.PI*2);ctx.fillStyle='#f76038';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();}
   text(ctx,'critical density',x(70),t+11,8,'#b19d84','center');
@@ -322,7 +329,7 @@ function drawHistory() {
   if(now<2)text(ctx,'Press Play to start drawing the story',l+(r-l)/2,(t+b)/2,11,'#9baab5','center');
   $('history-caption').textContent=`Newest traffic at the top · ${Math.round(span)}-second window · ${state.mode==='network'?'selected road':'5 km road'}`;
 }
-function drawAll() {if(rust&&!$('app').hidden){refreshViews();drawRoad();drawFundamental();drawHistory();}}
+function drawAll() {science?.draw();if(rust&&!$('app').hidden){refreshViews();drawRoad();drawFundamental();drawHistory();}}
 
 // 4. Small translations alongside the numbers keep the math connected to the map.
 function elapsed(){return state.mode==='network'?rust.network_metric(0):rust.single_metric(0);}
@@ -401,11 +408,12 @@ function updateJams(){
 
 // 5. Controls. Structural changes restart the clock so the mass budget stays clear.
 function setRunning(running) {
-  state.running=running;lastFrame=undefined;
+  state.running=running;lastFrame=undefined;simulationAccumulator=0;
   $('play').innerHTML=`<svg><use href="#i-${running?'pause':'play'}"/></svg><span>${running?'Pause':'Play'}</span>`;
   $('live-indicator').classList.toggle('paused',!running);$('play').setAttribute('aria-label',running?'Pause simulation':'Play simulation');
 }
 function syncMode(){
+  science?.modeChanged();
   const network=state.mode==='network';
   $('network-controls').hidden=!network;$('single-controls').hidden=network;$('network-toolbar').hidden=!network;
   $('network-mode').classList.toggle('active',network);$('single-mode').classList.toggle('active',!network);
@@ -503,12 +511,21 @@ function frame(timestamp){
   if(lastFrame===undefined)lastFrame=timestamp;
   const delta=Math.min((timestamp-lastFrame)/1000,.1);lastFrame=timestamp;
   if(state.running&&!document.hidden){
-    const seconds=delta*state.timeScale;
-    if(state.mode==='network'){rust.network_advance(seconds);refreshViews();advanceTracers(seconds);}
-    else{rust.single_advance(seconds);refreshViews();singleTracers=singleTracers.map(p=>(p+rust.speed_at(singleView[Math.min(cellCount-1,Math.floor(p*cellCount))],state.singleSpeed)*seconds/3600/5)%1);}
+    simulationAccumulator += delta*state.timeScale;
+    // Fixed 0.5 simulated-second advances make results independent of render FPS.
+    // The Rust solver subdivides each advance further when CFL requires it.
+    while(simulationAccumulator >= 0.5) {
+      const seconds=0.5, started=performance.now();
+      if(state.mode==='network')rust.network_advance(seconds);else rust.single_advance(seconds);
+      science?.record(performance.now()-started);
+      simulationAccumulator-=seconds;
+    }
+    refreshViews();
+    if(state.mode==='network')advanceTracers(delta*state.timeScale);
+    else singleTracers=singleTracers.map(p=>(p+rust.speed_at(singleView[Math.min(cellCount-1,Math.floor(p*cellCount))],state.singleSpeed)*delta*state.timeScale/3600/5)%1);
     sampleHistory();drawRoad();
   }
-  if(timestamp-lastUi>150){updateUi();drawFundamental();drawHistory();lastUi=timestamp;}
+  if(timestamp-lastUi>150){updateUi();drawFundamental();drawHistory();science?.draw();lastUi=timestamp;}
   requestAnimationFrame(frame);
 }
 boot();

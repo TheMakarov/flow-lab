@@ -6,7 +6,8 @@
   <meta name="description" content="Build a road network. Watch a traffic jam travel. Understand LWR through an interactive Rust-powered simulation.">
   <title>Flow Lab · Traffic, made visible</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem('flowlab-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}</script>
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="science.css">
 </head>
 <body>
 <svg class="icon-defs" aria-hidden="true"><defs>
@@ -29,7 +30,7 @@
     <button class="active" id="network-mode" aria-pressed="true"><svg><use href="#i-network"/></svg>Network builder</button>
     <button id="single-mode" aria-pressed="false"><svg><use href="#i-wave"/></svg>Single road lab</button>
   </nav>
-  <div class="top-actions"><span class="engine-badge" id="engine-state">Loading Rust…</span><button class="icon-button" id="learn-open" title="Learn the LWR model" aria-label="Learn the LWR model"><svg><use href="#i-book"/></svg></button><button class="icon-button" id="code-open" title="Read the Rust source" aria-label="Read the Rust source"><svg><use href="#i-code"/></svg></button></div>
+  <div class="top-actions"><button class="theme-toggle" id="theme-toggle" aria-label="Toggle dark mode" aria-pressed="false">◐</button><span class="engine-badge" id="engine-state">Loading Rust…</span><button class="icon-button" id="learn-open" title="Learn the LWR model" aria-label="Learn the LWR model"><svg><use href="#i-book"/></svg></button><button class="icon-button" id="code-open" title="Read the Rust source" aria-label="Read the Rust source"><svg><use href="#i-code"/></svg></button></div>
 </header>
 <div id="loading" role="status">Warming up the Rust engine…</div>
 <div class="app-shell" id="app" hidden>
@@ -68,7 +69,7 @@
     <div class="sidebar-footer">BUILT TO BE UNDERSTOOD.<br><span>Physics in Rust. Curiosity by you.</span></div>
   </aside>
   <main>
-    <section class="page-heading"><div><div class="eyebrow orange">A LITTLE ROAD. A LOT TO DISCOVER.</div><h1>Traffic, made visible<span>.</span></h1><p id="page-description">Build a network. Find the bottleneck. Follow the wave.</p></div><button class="button secondary" id="export-csv"><svg><use href="#i-download"/></svg>Export data</button></section>
+    <section class="page-heading"><div><div class="eyebrow orange">A LITTLE ROAD. A LOT TO DISCOVER.</div><h1>Traffic, made visible<span>.</span></h1><p id="page-description">Build a network. Find the bottleneck. Follow the wave.</p></div><div class="heading-actions"><button class="button science-launch" id="science-open">Science lab</button><button class="button secondary" id="export-csv"><svg><use href="#i-download"/></svg>Export data</button></div></section>
     <div class="scope-line"><span><b id="scope-road">ROAD C–D</b><span class="scope-divider">/</span><span id="probe-label">Probe at 50% of road</span></span><span class="scope-hint">Click any road to move the probe</span></div>
     <section class="metric-cards" aria-label="Metrics at the selected point">
       <article class="metric-card"><div class="metric-top"><span><span class="metric-symbol">ρ</span> DENSITY</span><span class="metric-key">How crowded?</span></div><div class="metric-number"><strong id="density-value">—</strong><span>veh/km</span></div><div class="metric-bottom"><span id="density-description">Cars in a kilometre of this road</span><div class="mini-bar"><i id="density-bar"></i></div></div></article>

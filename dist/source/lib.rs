@@ -1,16 +1,24 @@
 //! FLOW LAB — the physics lives here, in Rust.
 //!
-//! Read in this order: FundamentalDiagram → Road → Network::step.
+//! Read in this order: FundamentalDiagram → Road → Network::advance.
 //! Units: kilometres, hours, vehicles. Only the browser-facing clock uses seconds.
 //! LWR treats traffic like a continuous fluid; the drawn cars are visual tracers.
 
 use std::cell::RefCell;
+mod science;
 
 pub const CELLS: usize = 80;
 pub const JAM_DENSITY: f64 = 140.0; // vehicles / km / lane; every road has one lane
 pub const CFL_LIMIT: f64 = 0.85;
 
 /// Greenshields is ONE choice of speed–density relationship within LWR.
+///
+/// ```
+/// use flow_lab::FundamentalDiagram;
+/// let road = FundamentalDiagram { free_speed: 90.0, jam_density: 140.0 };
+/// assert_eq!(road.flow(70.0), road.capacity());
+/// assert_eq!(road.wave_speed(70.0), 0.0);
+/// ```
 #[derive(Clone, Copy, Debug)]
 pub struct FundamentalDiagram {
     pub free_speed: f64,
@@ -70,6 +78,10 @@ pub struct Road {
     pub density: [f64; CELLS],
     // One interface more than cells: the first/last are the road boundaries.
     flux: [f64; CELLS + 1],
+    previous: [f64; CELLS],
+    last_hours: f64,
+    cumulative_in: f64,
+    cumulative_out: f64,
 }
 
 impl Road {
@@ -85,6 +97,10 @@ impl Road {
             initial_fraction: fraction,
             density: [fraction * JAM_DENSITY; CELLS],
             flux: [0.0; CELLS + 1],
+            previous: [fraction * JAM_DENSITY; CELLS],
+            last_hours: 0.0,
+            cumulative_in: 0.0,
+            cumulative_out: 0.0,
         }
     }
     pub fn vehicle_count(&self) -> f64 {
@@ -97,10 +113,19 @@ impl Road {
     }
     fn update(&mut self, hours: f64) {
         let dt_over_dx = hours / (self.length / CELLS as f64);
-        for i in 0..CELLS {
-            // THE CONSERVATION LAW: new cars = old cars + arrivals − departures.
-            self.density[i] += dt_over_dx * (self.flux[i] - self.flux[i + 1]);
-        }
+        self.previous = self.density;
+        self.last_hours = hours;
+        self.cumulative_in += self.flux[0] * hours;
+        self.cumulative_out += self.flux[CELLS] * hours;
+        conservative_update(&mut self.density, &self.flux, dt_over_dx);
+    }
+}
+
+/// Update cell averages. The ratio uses hours/km, flux uses vehicles/hour.
+/// Both the live app and the grid-refinement experiment use this same kernel.
+fn conservative_update(density: &mut [f64], flux: &[f64], dt_over_dx: f64) {
+    for i in 0..density.len() {
+        density[i] += dt_over_dx * (flux[i] - flux[i + 1]);
     }
 }
 
@@ -113,6 +138,8 @@ pub struct Network {
     pub entered: f64,
     pub exited: f64,
     pub initial_cars: f64,
+    pub total_steps: u64,
+    pub peak_cfl: f64,
     pub last_dt: f64,
     pub last_cfl: f64,
 }
@@ -127,6 +154,8 @@ impl Default for Network {
             entered: 0.0,
             exited: 0.0,
             initial_cars: 0.0,
+            total_steps: 0,
+            peak_cfl: 0.0,
             last_dt: 0.0,
             last_cfl: 0.0,
         }
@@ -136,6 +165,8 @@ impl Default for Network {
 impl Network {
     pub fn reset_clock(&mut self) {
         self.seconds = 0.0;
+        self.total_steps = 0;
+        self.peak_cfl = 0.0;
         self.entered = 0.0;
         self.exited = 0.0;
         self.initial_cars = self.roads.iter().map(Road::vehicle_count).sum();
@@ -204,6 +235,7 @@ impl Network {
         if self.roads.is_empty() || !seconds.is_finite() || seconds <= 0.0 {
             return;
         }
+        self.peak_cfl = 0.0;
         let safe_hours = self
             .roads
             .iter()
@@ -228,6 +260,8 @@ impl Network {
                 .iter()
                 .map(|r| r.model.free_speed * dt / (r.length / CELLS as f64))
                 .fold(0.0, f64::max);
+            self.total_steps += 1;
+            self.peak_cfl = self.peak_cfl.max(self.last_cfl);
             remaining -= dt;
         }
     }
@@ -272,6 +306,8 @@ impl Network {
             8 => self.last_dt,
             9 => self.last_cfl,
             10 => length,
+            17 => self.total_steps as f64,
+            18 => self.peak_cfl,
             _ => f64::NAN,
         }
     }
@@ -287,6 +323,8 @@ pub struct SingleRoad {
     pub entered: f64,
     pub exited: f64,
     pub initial: f64,
+    pub total_steps: u64,
+    pub peak_cfl: f64,
 }
 impl Default for SingleRoad {
     fn default() -> Self {
@@ -310,6 +348,7 @@ impl SingleRoad {
                     }
                 };
         }
+        road.previous = road.density;
         let initial = road.vehicle_count();
         Self {
             road,
@@ -320,12 +359,15 @@ impl SingleRoad {
             entered: 0.0,
             exited: 0.0,
             initial,
+            total_steps: 0,
+            peak_cfl: 0.0,
         }
     }
     pub fn advance(&mut self, seconds: f64) {
         if !seconds.is_finite() || seconds <= 0.0 {
             return;
         }
+        self.peak_cfl = 0.0;
         let safe = CFL_LIMIT * self.road.length / CELLS as f64 / self.road.model.free_speed;
         let mut remaining = seconds.min(120.0) / 3600.0;
         while remaining > 1e-12 {
@@ -349,6 +391,10 @@ impl SingleRoad {
             self.exited += self.road.flux[CELLS] * dt;
             self.road.update(dt);
             self.seconds += dt * 3600.0;
+            self.total_steps += 1;
+            self.peak_cfl = self
+                .peak_cfl
+                .max(self.road.model.free_speed * dt / (self.road.length / CELLS as f64));
             remaining -= dt;
         }
     }
@@ -465,6 +511,8 @@ pub extern "C" fn single_metric(id: u32) -> f64 {
             6 => s.exited,
             7 => s.road.vehicle_count() - (s.initial + s.entered - s.exited),
             11 => s.shock_speed(),
+            17 => s.total_steps as f64,
+            18 => s.peak_cfl,
             _ => f64::NAN,
         }
     })

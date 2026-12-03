@@ -108,3 +108,20 @@ Rust tests cover physical limits, transonic Godunov flux, preservation of unifor
 The browser UI was also exercised by creating two nodes and connecting a new road, running traffic, switching experiments, checking the guide and source viewer, and inspecting console diagnostics.
 
 For the underlying single-road theory, see [Clawpack's LWR chapter](https://www.clawpack.org/riemann_book/html/Traffic_flow.html).
+
+## Science lab and dark mode
+
+Use **Science lab** beside Export data to pause the live experiment and open:
+
+- **Inspect a step:** select a cell and advance exactly one global CFL-limited solver update. See the actual before/after densities, interface fluxes, sending/receiving constraints, numerical time step, and conservation residual.
+- **Validation:** run exact shock and rarefaction comparisons on 40, 80, 160 and 320 cells. The reference is analytically integrated over each cell. Export the error table as CSV.
+- **Equation to code:** read live excerpts from the Rust source next to the corresponding equation, assumptions, units and test names. Download the full [model and code guide](docs/model-guide.md).
+- **Telemetry:** inspect mass error, density bounds, peak observed CFL, Rust substep count and browser solver-call timings. Export experiment parameters and diagnostics as JSON.
+- **Junctions:** examine the actual incoming and outgoing fluxes and the internal node balance.
+- **Cumulative curves:** compare exact per-road boundary crossing counts accumulated inside Rust. Their difference is storage change, not total storage when the road starts occupied.
+
+The theme button in the header switches light/dark mode, including canvas backgrounds and chart surfaces. Your preference is saved in this browser; without a saved preference, the app follows the system theme at launch.
+
+Browser animation now uses fixed 0.5 simulated-second advances. Rust subdivides them as necessary for CFL; changing display frame rate does not choose the numerical advance size. Manual stepping intentionally uses one full admissible solver step instead.
+
+Numerical verification does not imply calibration or validation against measured traffic. The guide distinguishes these claims and documents the simple network coupling and lack of external entry-queue storage.

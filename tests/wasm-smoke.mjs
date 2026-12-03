@@ -27,3 +27,33 @@ assert.ok(Math.abs(initial-r.single_metric(1))<1e-7,'periodic road conserves car
 assert.ok(Math.abs(r.single_metric(7))<1e-7,'periodic budget closes');
 assert.equal(r.road_add(0,0,1,90,.1),-1,'invalid self-road is rejected');
 console.log('WASM checks passed: exports, network spillback, conservation, CFL, physical bounds, shock, periodic pulse.');
+// Instrumentation reads exactly the state updated by the compiled solver.
+r.single_reset(0,90,.35,.9);
+const beforeSteps=r.single_metric(17);
+r.inspect_step(1);
+assert.equal(r.single_metric(17),beforeSteps+1,'manual step performs one finite-volume update');
+for(let cell=0;cell<r.cell_count();cell++)assert.ok(Math.abs(r.inspect_cell(1,0,cell,11))<1e-10,'cell update closes');
+const singleBeforeBenchmark=r.single_metric(1),timeBeforeBenchmark=r.single_metric(0);
+for(const scenario of [0,1]){
+  let previous=Infinity;
+  for(const cells of [40,80,160,320]){
+    assert.equal(r.validation_run(cells,scenario,60),cells);
+    const error=r.validation_metric(0);
+    assert.ok(error<previous,'refinement improves mean error');previous=error;
+    assert.ok(Math.abs(r.validation_metric(2))<1e-8,'benchmark mass budget closes');
+    assert.ok(r.validation_metric(5)<=.85+1e-10,'benchmark respects CFL');
+  }
+}
+assert.equal(r.single_metric(1),singleBeforeBenchmark,'validation cannot change the live density');
+assert.equal(r.single_metric(0),timeBeforeBenchmark,'validation cannot advance the live clock');
+assert.equal(r.validation_run(17,0,60),0,'unsupported grids are rejected');
+assert.equal(r.validation_run(80,0,120),0,'boundary-interaction times are rejected');
+const net=r.network_metric(1);
+r.network_advance(20);
+for(let road=0;road<3;road++){
+  const field=new Float64Array(r.memory.buffer,r.road_density_ptr(road),r.cell_count());
+  const initial=[.22*140*1.8,.22*140*1.8,.6*140*1.5][road];
+  const cars=field.reduce((a,b)=>a+b,0)*[1.8,1.8,1.5][road]/r.cell_count();
+  assert.ok(Math.abs(cars-initial-r.road_cumulative(0,road,0)+r.road_cumulative(0,road,1))<1e-8,'per-road cumulative balance closes');
+}
+console.log('Scientific WASM checks passed: single-step traces, cell balance, convergence, isolation, cumulative counts.');
