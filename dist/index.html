@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151f2b">
+  <meta name="description" content="Build a road network. Watch a traffic jam travel. Understand LWR through an interactive Rust-powered simulation.">
+  <title>Flow Lab · Traffic, made visible</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="icon-defs" aria-hidden="true"><defs>
+  <symbol id="i-network" viewBox="0 0 24 24"><path d="M6 7l12 10M6 17L18 7"/><circle cx="5" cy="6" r="3"/><circle cx="19" cy="6" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="7" r="3"/><path d="m7.5 15.5 9-7"/></symbol>
+  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 7z"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6M14 3l-4 18"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 5v16M3 3c4-1 6 0 9 2 3-2 5-3 9-2v16c-4-1-6 0-9 2-3-2-5-3-9-2z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 14c4 0 3-8 7-8s3 12 7 12 3-8 6-8"/></symbol>
+</defs></svg>
+<header class="topbar">
+  <a href="./" class="brand" aria-label="Flow Lab home"><span class="brand-mark"><svg><use href="#i-network"/></svg></span><span>flow<span class="brand-light">lab</span><small>THE TRAFFIC PLAYGROUND</small></span></a>
+  <nav class="mode-tabs" aria-label="Experiment mode">
+    <button class="active" id="network-mode" aria-pressed="true"><svg><use href="#i-network"/></svg>Network builder</button>
+    <button id="single-mode" aria-pressed="false"><svg><use href="#i-wave"/></svg>Single road lab</button>
+  </nav>
+  <div class="top-actions"><span class="engine-badge" id="engine-state">Loading Rust…</span><button class="icon-button" id="learn-open" title="Learn the LWR model" aria-label="Learn the LWR model"><svg><use href="#i-book"/></svg></button><button class="icon-button" id="code-open" title="Read the Rust source" aria-label="Read the Rust source"><svg><use href="#i-code"/></svg></button></div>
+</header>
+<div id="loading" role="status">Warming up the Rust engine…</div>
+<div class="app-shell" id="app" hidden>
+  <button class="settings-toggle" id="settings-toggle" aria-controls="experiment-settings" aria-expanded="false">Experiment settings <span>Presets, demand &amp; road properties</span><b>Show</b></button>
+  <aside class="sidebar" id="experiment-settings">
+    <div class="side-heading"><span class="eyebrow">YOUR EXPERIMENT</span><span class="small-tag">LWR</span></div>
+    <div id="network-controls">
+      <h2>Start with a story.</h2><p class="side-intro">Then make the roads your own.</p>
+      <div class="scenario-list" id="network-presets">
+        <button class="scenario active" data-preset="merge"><span class="scenario-icon">⑂</span><span><strong>The bottleneck</strong><small>Two streams. One slow road.</small></span><span class="radio-dot"></span></button>
+        <button class="scenario" data-preset="diamond"><span class="scenario-icon">◇</span><span><strong>A fork in the road</strong><small>Watch traffic split and merge.</small></span><span class="radio-dot"></span></button>
+        <button class="scenario" data-preset="blank"><span class="scenario-icon">＋</span><span><strong>Blank canvas</strong><small>Build something from scratch.</small></span><span class="radio-dot"></span></button>
+      </div>
+      <div class="side-section"><div class="label-row"><label for="demand">Demand at each entry</label><output id="demand-value">2,200 <small>veh/h</small></output></div><input id="demand" type="range" min="0" max="5000" step="100" value="2200"><div class="range-limits"><span>Quiet</span><span>Rush hour</span></div><p class="helper">Traffic enters at nodes with no incoming roads. Excess demand waits outside the model.</p></div>
+      <div class="side-section inspector"><div class="label-row"><label class="eyebrow" for="road-picker">ROAD INSPECTOR</label><span id="road-index" class="small-tag">R3</span></div><select id="road-picker" aria-label="Inspect a road"></select><h3 id="road-title">C to D</h3><p class="helper" id="road-meta">Select a road to inspect it.</p>
+        <div class="label-row"><label for="road-speed">Free-flow speed</label><output id="road-speed-value">45 <small>km/h</small></output></div><input id="road-speed" type="range" min="15" max="120" step="5" value="45">
+        <div class="label-row density-label"><label for="road-initial">Starting density</label><output id="road-initial-value">60%</output></div><input id="road-initial" type="range" min="0" max="100" step="5" value="60">
+        <div class="label-row length-label"><label for="road-length">Road length (km)</label><input id="road-length" type="number" min="0.2" max="20" step="0.1" value="1.5"></div><p class="helper">Road changes restart the experiment.</p><button class="text-button danger" id="delete-road">Remove selected road</button>
+      </div>
+      <div class="network-files"><button id="save-network">Save network</button><button id="load-network">Load network</button><input type="file" id="network-file" accept="application/json,.json" hidden></div>
+    </div>
+    <div id="single-controls" hidden>
+      <h2>One road. Big ideas.</h2><p class="side-intro">Meet the waves hiding in traffic.</p>
+      <div class="scenario-list" id="single-presets">
+        <button class="scenario active" data-scenario="0"><span class="scenario-icon">≋</span><span><strong>A growing traffic jam</strong><small>Cars forward. Queue backward.</small></span><span class="radio-dot"></span></button>
+        <button class="scenario" data-scenario="1"><span class="scenario-icon">◉</span><span><strong>The light turns green</strong><small>A queue fans into open road.</small></span><span class="radio-dot"></span></button>
+        <button class="scenario" data-scenario="2"><span class="scenario-icon">∿</span><span><strong>A pulse of traffic</strong><small>A ring road with no exits.</small></span><span class="radio-dot"></span></button>
+        <button class="scenario" data-scenario="3"><span class="scenario-icon">＝</span><span><strong>Steady flow</strong><small>The same density everywhere.</small></span><span class="radio-dot"></span></button>
+      </div>
+      <div class="side-section"><div class="label-row"><label for="single-speed">Free-flow speed</label><output id="single-speed-value">90 km/h</output></div><input id="single-speed" type="range" min="30" max="120" step="5" value="90">
+      <div class="label-row density-label"><label for="left-density" id="left-label">Density on the left</label><output id="left-density-value">35%</output></div><input id="left-density" type="range" min="0" max="100" value="35">
+      <div class="label-row density-label"><label for="right-density" id="right-label">Density on the right</label><output id="right-density-value">90%</output></div><input id="right-density" type="range" min="0" max="100" value="90"><p class="helper" id="boundary-note">Open boundaries hold the starting left and right densities. Changing a slider restarts time.</p></div>
+      <div class="side-note"><svg><use href="#i-wave"/></svg><strong id="wave-title">A jam is a wave.</strong><p id="wave-copy">Every driver brakes a little earlier. The queue travels upstream, even though nobody reverses.</p></div>
+    </div>
+    <button class="learn-card" id="guided-open"><span class="learn-icon"><svg><use href="#i-book"/></svg></span><span><strong>Wait, what is LWR?</strong><small>A visual, jargon-light guide</small></span></button>
+    <div class="sidebar-footer">BUILT TO BE UNDERSTOOD.<br><span>Physics in Rust. Curiosity by you.</span></div>
+  </aside>
+  <main>
+    <section class="page-heading"><div><div class="eyebrow orange">A LITTLE ROAD. A LOT TO DISCOVER.</div><h1>Traffic, made visible<span>.</span></h1><p id="page-description">Build a network. Find the bottleneck. Follow the wave.</p></div><button class="button secondary" id="export-csv"><svg><use href="#i-download"/></svg>Export data</button></section>
+    <div class="scope-line"><span><b id="scope-road">ROAD C–D</b><span class="scope-divider">/</span><span id="probe-label">Probe at 50% of road</span></span><span class="scope-hint">Click any road to move the probe</span></div>
+    <section class="metric-cards" aria-label="Metrics at the selected point">
+      <article class="metric-card"><div class="metric-top"><span><span class="metric-symbol">ρ</span> DENSITY</span><span class="metric-key">How crowded?</span></div><div class="metric-number"><strong id="density-value">—</strong><span>veh/km</span></div><div class="metric-bottom"><span id="density-description">Cars in a kilometre of this road</span><div class="mini-bar"><i id="density-bar"></i></div></div></article>
+      <article class="metric-card"><div class="metric-top"><span><span class="metric-symbol blue">v</span> SPEED</span><span class="metric-key">How fast?</span></div><div class="metric-number"><strong id="speed-value">—</strong><span>km/h</span></div><div class="metric-bottom"><span id="speed-description">Average car speed at the probe</span><svg class="mini-spark" id="speed-spark" viewBox="0 0 70 20" aria-hidden="true"></svg></div></article>
+      <article class="metric-card"><div class="metric-top"><span><span class="metric-symbol violet">q</span> FLOW</span><span class="metric-key">How many pass?</span></div><div class="metric-number"><strong id="flow-value">—</strong><span>veh/h</span></div><div class="metric-bottom"><span id="flow-description">Cars passing a point per hour</span><svg class="mini-spark" id="flow-spark" viewBox="0 0 70 20" aria-hidden="true"></svg></div></article>
+    </section>
+    <section class="panel simulation-panel">
+      <div class="panel-header"><div><h2 id="canvas-title">Your traffic network</h2><p id="canvas-subtitle">A living map of where traffic slows down.</p></div><div class="live-clock"><span id="live-indicator"></span><span id="clock">00:00</span><small>SIM TIME</small></div></div>
+      <div class="network-toolbar" id="network-toolbar"><div class="tool-group" role="group" aria-label="Network editing tools"><button class="tool active" data-tool="select" title="Select a road or drag a junction"><svg><use href="#i-cursor"/></svg>Inspect</button><button class="tool" data-tool="node"><svg><use href="#i-plus"/></svg>Add junction</button><button class="tool" data-tool="connect"><svg><use href="#i-link"/></svg>Connect roads</button></div><button class="text-button" id="delete-node" disabled>Remove junction</button><span class="node-count" id="network-count">6 junctions · 5 roads</span></div>
+      <div class="canvas-wrap" id="canvas-wrap"><canvas id="road-canvas" tabindex="0" aria-label="Interactive road network. Use Add junction and click to place a node. Connect roads by clicking two nodes. Select roads to inspect traffic."></canvas><div class="canvas-tip" id="canvas-tip">Click a road to inspect traffic. Drag a junction to reshape the map.</div><div class="canvas-empty" id="canvas-empty" hidden><span>Every network starts with a junction.</span><p>Choose <b>Add junction</b>, then click on the map.</p></div></div>
+      <div class="stage-footer"><div class="density-legend"><span class="legend-gradient"></span><span>Open road</span><span class="legend-middle">At capacity</span><span>Congested</span></div><span class="tracer-note">Moving dots illustrate vehicle motion</span></div>
+      <div class="transport"><div class="transport-primary"><button class="button play" id="play"><svg><use href="#i-pause"/></svg><span>Pause</span></button><button class="icon-button" id="restart" title="Restart simulation" aria-label="Restart simulation"><svg><use href="#i-reset"/></svg></button><div class="speed-control"><label for="time-speed">TIME SPEED</label><select id="time-speed"><option value="1">1×</option><option value="5">5×</option><option value="15" selected>15×</option><option value="60">60×</option></select></div></div><div class="network-summary"><span><b id="total-cars">—</b> vehicles</span><span><b id="congested-length">—</b> km congested</span><span class="conservation" title="Vehicles now − (initial vehicles + entered − exited)"><span>✓</span> <b id="mass-check">Conserved</b></span></div></div>
+    </section>
+    <section class="insight-strip"><span class="insight-icon">!</span><div><strong id="insight-title">The slow road sets the pace.</strong><p id="insight-copy">Two entry roads feed one slower link. When arrivals exceed its capacity, the queue grows into the roads behind it.</p></div><button id="insight-learn">Explain this</button></section>
+    <section class="chart-grid">
+      <article class="panel chart-panel"><div class="panel-header"><div><span class="eyebrow">THE FUNDAMENTAL DIAGRAM</span><h2>A road has a sweet spot.</h2></div><span class="chart-key"><i></i>Your probe</span></div><div class="chart-tabs" role="group" aria-label="Fundamental diagram axes"><button class="active" data-chart="flow">Flow × density</button><button data-chart="speed">Speed × density</button><button data-chart="wave">Wave × density</button></div><canvas id="fundamental-chart" aria-label="Fundamental diagram with the selected probe shown on the curve"></canvas><div class="chart-caption" id="fundamental-caption">More cars help flow… until they start getting in each other’s way.</div><div class="capacity-pair"><span>Critical density <b>70 <small>veh/km</small></b></span><span>Road capacity <b id="road-capacity">—</b></span></div></article>
+      <article class="panel chart-panel"><div class="panel-header"><div><span class="eyebrow">SPACE–TIME MAP</span><h2>Leave a trail of traffic.</h2></div><span class="small-tag">SELECTED ROAD</span></div><p class="chart-intro">Every row is a snapshot. A sloping red band reveals a moving queue.</p><canvas id="history-chart" aria-label="Density over position and time for the selected road"></canvas><div class="chart-caption" id="history-caption">New snapshots appear at the top. Road direction runs left to right.</div><div class="history-key"><span class="legend-gradient"></span><span>Low density</span><span>High density</span></div></article>
+    </section>
+    <section class="panel detail-panel"><div class="panel-header"><div><span class="eyebrow">UNDER THE HOOD, IN PLAIN ENGLISH</span><h2>Every number tells part of the story.</h2></div><button class="text-button" id="math-open">See the equations</button></div><div class="detail-grid">
+      <div><span>Information speed <b>c</b></span><strong id="wave-value">—</strong><small id="wave-description">The direction a small disturbance travels.</small></div><div><span>Mean spacing</span><strong id="spacing-value">—</strong><small>Average distance per vehicle, including its length.</small></div><div><span>Time headway</span><strong id="headway-value">—</strong><small>Average seconds between vehicles passing the probe.</small></div><div><span id="fourth-label">Road occupancy</span><strong id="fourth-value">—</strong><small id="fourth-description">Density as a fraction of jam density; not detector occupancy.</small></div>
+    </div><div class="solver-line"><span>Godunov finite-volume solver</span><span>80 cells / road</span><span id="cfl-display">CFL ≤ 0.85</span><span id="balance-display">Mass error: 0.000000 veh</span></div></section>
+    <section class="panel jam-panel" id="jam-panel"><div class="panel-header"><div><span class="eyebrow">JAM TRACKER</span><h2>Find the pressure points.</h2></div><span class="small-tag" id="jam-count">LIVE</span></div><div id="jam-list" class="jam-list"></div><p class="helper jam-footnote">Congested means ρ &gt; 70 veh/km, the maximum-flow density in this model. Locations are measured from each road’s start.</p></section>
+    <section class="flow-ledger" aria-label="Simulation totals"><span>Entered <b id="entered-value">0 vehicles</b></span><span>Exited <b id="exited-value">0 vehicles</b></span><span id="mean-speed-label">Network mean speed <b id="mean-speed-value">—</b></span><span>Total road length <b id="total-length-value">—</b></span></section>
+    <footer class="main-footer"><span>flowlab <span>·</span> An intuition-first LWR playground</span><span>One lane per road · Greenshields model · <button id="assumptions-open">Model assumptions</button></span></footer>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+<dialog id="learn-dialog"><button class="dialog-close icon-button" id="learn-close" aria-label="Close guide"><svg><use href="#i-close"/></svg></button><div class="dialog-eyebrow">THE FIVE-MINUTE MENTAL MODEL</div><h2>Traffic behaves a bit<br>like water<span>.</span></h2><p class="dialog-lede">LWR follows the crowd of cars, rather than deciding what every driver does.</p>
+  <div class="lesson-equation"><span><b>ρ</b><small>How crowded</small></span><span>×</span><span><b>v</b><small>How fast</small></span><span>=</span><span><b>q</b><small>How many pass</small></span></div>
+  <div class="lesson-block"><h3>Density, speed, flow. Three different things.</h3><p>Density is cars per kilometre. Speed is kilometres per hour. Multiply them to get flow: cars per hour passing one point. A packed, stationary road has high density and zero flow.</p><button class="lesson-try" data-lesson="steady">Try steady flow</button></div>
+  <div class="lesson-block"><h3>A traffic jam can travel backward.</h3><p>Cars drive forward into a queue. The next driver brakes farther upstream. That boundary is a <b>shock wave</b>. Its speed and the cars’ speed are different numbers.</p><button class="lesson-try" data-lesson="shock">Try the backward wave</button></div>
+  <div class="lesson-block"><h3>Green means a wave of room to move.</h3><p>When a queue is released into empty road, the dense region spreads out. This is a <b>rarefaction</b>. On the space–time map it opens into a fan.</p><button class="lesson-try" data-lesson="green">Release a queue</button></div>
+  <div class="lesson-block"><h3>At a junction, cars must go somewhere.</h3><p>Flows leaving the incoming roads equal flows entering the outgoing roads. This lab uses equal turning shares and proportional merge priority. If one outgoing road fills up, full FIFO can restrict all the turning movements.</p><button class="lesson-try" data-lesson="network">Explore the bottleneck</button></div>
+  <details id="math-details"><summary>The equations, translated</summary><div class="math-card"><b>∂ρ/∂t + ∂q/∂x = 0</b><p>Cars accumulate wherever more arrive than leave. No cars are created inside a road.</p><b>v(ρ) = v<sub>f</sub>(1 − ρ/ρ<sub>jam</sub>)</b><p>Greenshields assumes speed falls linearly as the road fills. This is the chosen closure relationship, not the only LWR model.</p><b>q(ρ) = ρv(ρ)</b><p>Maximum flow occurs at ρ<sub>jam</sub>/2. Here ρ<sub>jam</sub> = 140 veh/km, so critical density is 70 veh/km.</p><b>c(ρ) = dq/dρ = v<sub>f</sub>(1 − 2ρ/ρ<sub>jam</sub>)</b><p>Small disturbances travel at c. Above critical density, c is negative: upstream.</p><b>s = [q(ρ<sub>R</sub>) − q(ρ<sub>L</sub>)] / (ρ<sub>R</sub> − ρ<sub>L</sub>)</b><p>The shock speed for two constant states. Shown only for a single-road shock experiment; a spreading fan has no single shock speed.</p><b>ρ<sub>i</sub><sup>new</sup> = ρ<sub>i</sub> + (Δt/Δx)(F<sub>in</sub> − F<sub>out</sub>)</b><p>The code’s update rule. Godunov flux is min(upstream demand, downstream supply). The time step satisfies CFL ≤ 0.85.</p></div></details>
+  <details id="assumptions-details"><summary>What this model assumes</summary><p>One lane per directed road. No lane changes, overtaking, explicit reaction time, signals, route choice, or acceleration dynamics. Junctions have zero storage. All incoming traffic splits equally across all outgoing roads; the most restricted outgoing turn limits the entire junction. Nodes with no incoming roads are entries; nodes with no outgoing roads are exits. External queues are not tracked. Road lengths are schematic defaults and can be changed by loading a network JSON file. Moving dots are illustrative tracers; the density field is the simulation.</p><p>Red indicates density above critical, not a crash or an observed real-world incident. The first-order Godunov method smooths sharp fronts over a few cells. A uniform LWR state does not spontaneously generate stop-and-go waves.</p></details>
+  <p class="source-credit">Based on the <a href="https://www.clawpack.org/riemann_book/html/Traffic_flow.html" target="_blank" rel="noreferrer">Clawpack LWR chapter</a>. No prior PDE knowledge required.</p>
+</dialog>
+<dialog id="code-dialog"><button class="dialog-close icon-button" id="code-close" aria-label="Close source"><svg><use href="#i-close"/></svg></button><div class="dialog-eyebrow">THE ENGINE IS OPEN</div><h2>Readable Rust.<br>Real conservation<span>.</span></h2><p class="dialog-lede">Start at <code>FundamentalDiagram</code>, then <code>Road::update</code>, then <code>Network::junction_fluxes</code>. Every equation has a job.</p><a class="button secondary source-link" href="source/lib.rs" download="lib.rs"><svg><use href="#i-download"/></svg>Download Rust solver</a><pre id="source-code"><code>Loading source…</code></pre></dialog>
+<script type="module" src="app.js"></script>
+</body></html>

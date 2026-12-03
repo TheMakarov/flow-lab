@@ -1,0 +1,16 @@
+[package]
+name = "flow-lab"
+version = "0.1.0"
+edition = "2024"
+description = "A readable LWR traffic solver and visual network learning lab"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "flow-lab"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
